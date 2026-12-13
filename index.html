@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="cherry-version" content="eae2f4464487">
+<meta name="cherry-version" content="7c60003d690d">
 <meta name="theme-color" content="#40271e">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="来 Amy 的海边小屋，给穿赛车服的 Snoopy 拍张头像，再开一局樱桃大奖赛。">
@@ -770,12 +770,20 @@ dialog.studio{width:min(94vw,960px)}
 #releaseInfo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin-top:16px;padding-top:12px;font-size:14px;color:#665446}
 #updateMessage{width:100%;margin-top:6px}
 #releaseInfo .btn{min-height:36px;padding:5px 10px}
-#transfer{padding-top:10px;font:400 14px/1.65 system-ui;color:#665446}
-#transfer summary{cursor:pointer;padding:9px 0;color:#872336;font-weight:600}
-#transfer p{margin:4px 0 12px}
-#transfer p:empty{display:none}
-#transfer .row{margin:4px 0 10px}
-#transfer .btn{font-size:14px}
+#transfer,#online-transfer,#room-notices{padding-top:10px;font:400 14px/1.65 system-ui;color:#665446}
+#transfer summary,#online-transfer summary,#room-notices summary{cursor:pointer;padding:9px 0;color:#872336;font-weight:600}
+#transfer p,#online-transfer p{margin:4px 0 12px}
+#transfer p:empty,#online-transfer p:empty{display:none}
+#transfer .row,#online-transfer .row{margin:4px 0 10px}
+#transfer .btn,#online-transfer .btn{font-size:14px}
+#online-transfer label{display:block;margin:10px 0 4px}
+#online-transfer input:not([type=checkbox]){width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:white;font:inherit}
+#online-transfer input[name=outgoing]:not([hidden]){margin:6px 0}
+#room-notices [role=status]:empty{display:none}
+.notice-list article{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.notice-list time{display:block;font-size:.85em}
+.notice-list strong{color:var(--ink)}
+.notice-list p{margin:.25em 0;white-space:pre-wrap}
 #commitBackup{width:100%}
 @media(max-height:560px) and (orientation:landscape){
  #room header #identity{position:absolute;top:2px;left:35%;transform:translateX(-45%)}
@@ -7858,6 +7866,27 @@ const Progress=(()=>{
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     return warning+'已请求下载。存档含个人内容，请自己保管。';
   }
+  function prepare(data){
+    if(data?.format!=='amy-room/1'||!object(data.values)||!Object.keys(data.values).length)throw Error('format');
+    const values={};
+    for(const [key,value] of Object.entries(data.values)){
+      if(!keys.includes(key))throw Error('key');
+      values[key]=normal(key,value);
+    }
+    const skipped=[];read(skipped);
+    const ignored=skipped.filter(k=>Object.hasOwn(values,k));
+    for(const k of ignored)delete values[k];
+    const days=Object.keys(values[journalKey]?.days||{}).length;
+    const count=Object.keys(values).length;
+    const message=!count?'当前设备的对应记录无法读取，已保留原数据。':
+      (ignored.length?'跳过 '+ignored.length+' 类本机不可读的记录。':'')+'读到 '+count+' 类记录，含 '+days+' 天手帐。同一天的手帐、设置和旋律优先保留本机内容，贴纸合并，成绩取更好的一次。';
+    return {values,count,message};
+  }
+  function snapshot(includeJournal){
+    const skipped=[],values=read(skipped,includeJournal);
+    if(!includeJournal)delete values[journalKey];
+    return {data:{format:'amy-room/1',values},skipped:skipped.filter(k=>includeJournal||k!==journalKey)};
+  }
   function merge(key,local,remote){
     if(!local)return remote;
     if(key===journalKey){
@@ -7917,20 +7946,10 @@ const Progress=(()=>{
       if(!file)return;
       try{
         if(file.size>16*1024*1024)throw Error('size');
-        const data=JSON.parse(await file.text());
-        if(data?.format!=='amy-room/1'||!object(data.values)||!Object.keys(data.values).length)throw Error('format');
-        const result={};
-        for(const [key,value] of Object.entries(data.values)){
-          if(!keys.includes(key))throw Error('key');
-          result[key]=normal(key,value);
-        }
-        const skipped=[];read(skipped);
-        const ignored=skipped.filter(k=>Object.hasOwn(result,k));
-        for(const k of ignored)delete result[k];
-        if(!Object.keys(result).length){note.textContent='当前设备的对应记录无法读取，已保留原数据。';return}
-        const days=Object.keys(result[journalKey]?.days||{}).length;
-        pending=result;
-        note.textContent=(ignored.length?'跳过 '+ignored.length+' 类本机不可读的记录。':'')+'读到 '+Object.keys(result).length+' 类记录，含 '+days+' 天手帐。同一天的手帐、设置和旋律优先保留本机内容，贴纸合并，成绩取更好的一次。';
+        const result=prepare(JSON.parse(await file.text()));
+        note.textContent=result.message;
+        if(!result.count)return;
+        pending=result.values;
         commit.hidden=false;commit.scrollIntoView({block:'nearest'});
       }catch{note.textContent='无法识别这个存档。请选择从小屋导出的 JSON 文件。'}
     };
@@ -7940,7 +7959,200 @@ const Progress=(()=>{
       try{install(pending)}catch{note.textContent='无法完成合并，请检查浏览器存储空间和权限。'}
     };
   }
-  return {profile,download};
+  return {profile,download,prepare,snapshot,install};
+})();
+
+const Transfer=(()=>{
+  const enabled=document.querySelector('meta[name=amy-api-origin]');
+  const encoder=new TextEncoder(), decoder=new TextDecoder('utf-8',{fatal:true});
+  const context=encoder.encode('amy-room/transfer/1');
+  const format=/^amy1\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
+  const maxBytes=256*1024;
+  let latest=null;
+  const empty='这台设备没有已保存的存档。';
+  const offline='暂时连不上迁移服务，可以继续用文件导出和导入。';
+  function encode(bytes){
+    return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+  }
+  function decode(value){
+    return Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+  }
+  const key=bytes=>crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);
+  function request(name,options={}){
+    const base=enabled.content?new URL('/amy-room/',enabled.content):new URL('./',location.href);
+    return fetch(new URL('api/v1/'+name,base),{
+      ...options,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)
+    });
+  }
+  async function availability(){
+    const response=await request('health');
+    if(!response.ok)throw Error('offline');
+    const health=await response.json();
+    if(health.status!=='ok'||health.api!==1||health.maxBytes!==maxBytes)throw Error('offline');
+  }
+  function notices(){
+    const row=document.createElement('details');row.id='room-notices';
+    row.innerHTML='<summary>小屋公告</summary><p role="status"></p><div class="notice-list"></div>';
+    $('body').append(row);
+    const status=row.querySelector('[role=status]'), list=row.querySelector('.notice-list');
+    let busy=false;
+    row.ontoggle=async()=>{
+      if(!row.open||busy)return;
+      busy=true;status.textContent='正在查看最近的公告…';
+      try {
+        const response=await request('notices');
+        if(!response.ok)throw Error('offline');
+        const {notices}=await response.json();
+        if(!Array.isArray(notices)||notices.length>12)throw Error('format');
+        const items=notices.map(({date,title,body})=>{
+          const article=document.createElement('article'), time=document.createElement('time');
+          const heading=document.createElement('strong'), text=document.createElement('p');
+          time.dateTime=date;time.textContent=date;
+          heading.textContent=title;text.textContent=body;
+          article.append(time,heading,text);
+          return article;
+        });
+        list.replaceChildren(...items);
+        status.textContent=items.length?'':'暂无公告。';
+      } catch {
+        status.textContent=list.childElementCount?'暂时无法刷新，仍显示上次读到的公告。':'暂时连不上公告服务。';
+      } finally { busy=false; }
+    };
+  }
+  async function send(data){
+    const plain=encoder.encode(JSON.stringify(data));
+    if(plain.byteLength+28>maxBytes)throw Error('too_large');
+    const raw=crypto.getRandomValues(new Uint8Array(32));
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:context},await key(raw),plain);
+    const bytes=new Uint8Array(12+cipher.byteLength);
+    bytes.set(iv);bytes.set(new Uint8Array(cipher),12);
+    const response=await request('transfers',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
+    if(response.status===429)throw Error('rate_limit');
+    if(response.status===503)throw Error('busy');
+    if(!response.ok)throw Error('offline');
+    const {id,expiresAt}=await response.json();
+    const code='amy1.'+id+'.'+encode(raw);
+    if(!format.test(code)||!Number.isSafeInteger(expiresAt))throw Error('offline');
+    return {code,expiresAt};
+  }
+  async function receive(code){
+    const match=format.exec(code);
+    if(!match)throw Error('invalid');
+    const [,id,secret]=match;
+    const response=await request('transfers',{headers:{Authorization:'Bearer '+id}});
+    if(response.status===404)throw Error('expired');
+    if(response.status===429)throw Error('rate_limit');
+    if(!response.ok)throw Error('offline');
+    const length=Number(response.headers.get('Content-Length'));
+    if(length>maxBytes)throw Error('invalid');
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    if(bytes.length<=28||bytes.length>maxBytes)throw Error('invalid');
+    try {
+      const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12),additionalData:context},
+        await key(decode(secret)),bytes.subarray(12));
+      return Progress.prepare(JSON.parse(decoder.decode(plain)));
+    } catch { throw Error('invalid'); }
+  }
+  async function revoke(code){
+    const [,id]=format.exec(code);
+    const response=await request('transfers',{method:'DELETE',headers:{Authorization:'Bearer '+id}});
+    if(response.status===429)throw Error('rate_limit');
+    if(response.status!==204&&response.status!==404)throw Error('offline');
+  }
+  const messages={
+    empty,offline,too_large:'存档太大，请取消勾选手帐，或改用文件导出。',
+    rate_limit:'请求太频繁，请等一分钟再试。',busy:'迁移服务正忙，请稍后再试。',
+    invalid:'迁移码无效或不完整，请重新复制整串。',expired:'找不到这份存档，迁移码可能已过期。'
+  };
+  function profile(){
+    if(!enabled||!isSecureContext||!crypto.subtle)return;
+    notices();
+    const row=document.createElement('details');row.id='online-transfer';
+    row.innerHTML='<summary>用迁移码换设备</summary>'+
+      '<p>生成前会加密存档，服务端暂存 24 小时。持有码的人可以读取存档，请只在自己的设备之间传递。</p>'+
+      '<label><input type="checkbox" name="journal"> 包含手帐和未保存草稿</label>'+
+      '<div class="row"><button class="btn" data-action="create">生成迁移码</button></div>'+
+      '<input aria-label="生成的迁移码" name="outgoing" type="text" readonly hidden>'+
+      '<div class="row"><button class="btn" data-action="copy" hidden>复制迁移码</button>'+
+      '<button class="btn" data-action="delete" hidden>让此码失效</button></div>'+
+      '<label for="transfer-code">已有迁移码？</label>'+
+      '<input id="transfer-code" name="incoming" type="password" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="粘贴完整迁移码">'+
+      '<div class="row"><button class="btn" data-action="read">读取存档</button><button class="btn" data-action="revoke-pasted">撤销输入的码</button><button class="btn primary" data-action="merge" hidden>合并并重开小屋</button></div>'+
+      '<p role="status" class="fine"></p>';
+    $('body').append(row);
+    const find=selector=>row.querySelector(selector);
+    const outgoing=find('[name=outgoing]'), incoming=find('[name=incoming]'), status=find('[role=status]');
+    const create=find('[data-action=create]'), read=find('[data-action=read]');
+    const copy=find('[data-action=copy]'), remove=find('[data-action=delete]');
+    const revokePasted=find('[data-action=revoke-pasted]');
+    const merge=find('[data-action=merge]');
+    let pending=null, busy=false, ready=false;
+    const setButtons=()=>{create.disabled=read.disabled=remove.disabled=revokePasted.disabled=busy||!ready};
+    function showLatest(){
+      if(latest?.expiresAt<=Date.now())latest=null;
+      outgoing.value=latest?.code||'';
+      outgoing.hidden=copy.hidden=remove.hidden=!latest;
+    }
+    showLatest();
+    setButtons();
+    async function run(operation){
+      if(busy)return;
+      busy=true;setButtons();
+      status.textContent='处理中…';
+      try { await operation(); }
+      catch(error){status.textContent=Object.hasOwn(messages,error.message)?messages[error.message]:offline}
+      finally{busy=false;setButtons()}
+    }
+    row.ontoggle=()=>{
+      if(row.open&&!ready)run(async()=>{
+        await availability();ready=true;
+        status.textContent='已连接，可以生成或读取迁移码。';
+      });
+    };
+    create.onclick=()=>run(async()=>{
+      const {data,skipped}=Progress.snapshot(find('[name=journal]').checked);
+      if(!Object.keys(data.values).length)throw Error('empty');
+      latest=await send(data);
+      showLatest();
+      status.textContent='有效期至 '+new Date(latest.expiresAt).toLocaleString()+'。'+(skipped.length?'有 '+skipped.length+' 类本机记录无法读取，已跳过。':'');
+    });
+    copy.onclick=async()=>{
+      try { await navigator.clipboard.writeText(outgoing.value);status.textContent='迁移码已复制。' }
+      catch { outgoing.focus();outgoing.select();status.textContent='已选中迁移码，可以手动复制。' }
+    };
+    function removeCode(code){
+      if(!format.test(code)){status.textContent=messages.invalid;return}
+      if(!window.confirm('让这个迁移码立即失效？已经合并的存档仍会保留。'))return;
+      return run(async()=>{
+        await revoke(code);
+        if(latest?.code===code)latest=null;
+        if(incoming.value.trim()===code)incoming.value='';
+        pending=null;merge.hidden=true;
+        showLatest();
+        status.textContent='迁移码已失效。已经合并到设备上的存档仍可使用。';
+      });
+    }
+    remove.onclick=()=>removeCode(outgoing.value);
+    revokePasted.onclick=()=>removeCode(incoming.value.trim());
+    incoming.oninput=()=>{pending=null;merge.hidden=true};
+    read.onclick=()=>run(async()=>{
+      const code=incoming.value.trim();
+      pending=null;merge.hidden=true;
+      const result=await receive(code);
+      if(incoming.value.trim()!==code||!row.isConnected||!$('modal').open)return;
+      incoming.value='';
+      if(result.count){pending=result.values;merge.hidden=false}
+      status.textContent=result.message;
+    });
+    merge.onclick=()=>{
+      if(!pending)return;
+      if(Journal.hasDraft()){status.textContent='请先保存或导出本机手帐，再重新读取存档。';return}
+      try { Progress.install(pending); }
+      catch {status.textContent='合并失败，请检查浏览器存储空间和权限。'}
+    };
+  }
+  return {profile};
 })();
 
 const Updates=(()=>{
@@ -8270,6 +8482,7 @@ const Room=(()=>{
     $('open-photo').onclick=photoBooth;
     Updates.profile();
     Progress.profile();
+    Transfer.profile();
     const words=['笑死我了','拿下拿下！','啧。','逗死我了','你完了！','等我打完这把'];
     let i=0;
     $('flip').onclick=()=>{

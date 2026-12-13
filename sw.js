@@ -1,10 +1,10 @@
 'use strict';
 // Accept a new page only after verifying the entire self-contained release.
-const VERSION='eae2f4464487';
+const VERSION='7c60003d690d';
 const PREFIX='cherry-room-'+self.registration.scope+'-';
 const CACHE=PREFIX+VERSION;
 const HOME=new URL('index.html',self.registration.scope).href;
-const CHECKSUM='620e40ccf24013d80b22886d54b7831dc26ac31f81b5f02586786986a9602978';
+const CHECKSUM='3f95f34d504db2989326c3d3c6f71a5f8107479d2b4c60d8487826987f0be069';
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const store=await caches.open(CACHE);
   try{
